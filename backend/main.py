@@ -289,3 +289,59 @@ def crear_desastre(datos: DisasterCreate):
             detail="No fue posible registrar el desastre.",
         ) from exc
 
+@app.get("/estadisticas/resumen")
+def resumen_estadisticas():
+    try:
+        with get_connection() as conn:
+            row = conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS total_desastres,
+                    COUNT(*) FILTER (
+                        WHERE estado = 'activo'
+                    ) AS activos,
+                    COUNT(*) FILTER (
+                        WHERE estado = 'registrado'
+                    ) AS registrados,
+                    COUNT(*) FILTER (
+                        WHERE estado = 'finalizado'
+                    ) AS finalizados,
+                    COUNT(DISTINCT id_municipio)
+                        AS municipios_con_eventos
+                FROM desastres
+                """
+            ).fetchone()
+
+            return row
+
+    except psycopg.Error as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="No fue posible consultar las estadísticas."
+        ) from exc
+
+@app.get("/estadisticas/por-tipo")
+def estadisticas_por_tipo():
+    try:
+        with get_connection() as conn:
+            return conn.execute(
+                """
+                SELECT
+                    td.id_tipo_desastre,
+                    td.nombre AS tipo_desastre,
+                    COUNT(d.id_desastre) AS cantidad
+                FROM tipos_desastre AS td
+                JOIN desastres AS d
+                    ON d.id_tipo_desastre = td.id_tipo_desastre
+                GROUP BY
+                    td.id_tipo_desastre,
+                    td.nombre
+                ORDER BY cantidad DESC, td.nombre
+                """
+            ).fetchall()
+
+    except psycopg.Error as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="No fue posible consultar los desastres por tipo."
+        ) from exc

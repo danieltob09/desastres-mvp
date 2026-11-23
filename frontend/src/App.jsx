@@ -46,6 +46,8 @@ function App() {
   const [types, setTypes] = useState([])
   const [municipalities, setMunicipalities] = useState([])
   const [disasters, setDisasters] = useState([])
+  const [stats, setStats] = useState(null)
+  const [statsByType, setStatsByType] = useState([])
   const [form, setForm] = useState(INITIAL_FORM)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -57,15 +59,23 @@ function App() {
     setError('')
 
     try {
-      const [typeData, municipalityData, disasterData] = await Promise.all([
-        requestJson(`${API_URL}/catalogos/tipos-desastre`),
-        requestJson(`${API_URL}/catalogos/municipios`),
-        requestJson(`${API_URL}/desastres`),
-      ])
+  const [
+    typeData,
+    municipalityData,
+    disasterData,
+    statsData,
+    statsByTypeData,
+  ] = await Promise.all([
+    requestJson(`${API_URL}/catalogos/tipos-desastre`),
+    requestJson(`${API_URL}/catalogos/municipios`),
+    requestJson(`${API_URL}/desastres`),
+    requestJson(`${API_URL}/estadisticas/resumen`),
+    requestJson(`${API_URL}/estadisticas/por-tipo`),
+  ])
 
-      if (!Array.isArray(typeData) || !Array.isArray(municipalityData)) {
-        throw new Error('La API devolvio un catalogo con formato inesperado.')
-      }
+  if (!Array.isArray(typeData) || !Array.isArray(municipalityData)) {
+    throw new Error('La API devolvio un catalogo con formato inesperado.')
+  }
 
       const records = Array.isArray(disasterData)
         ? disasterData
@@ -75,9 +85,17 @@ function App() {
         throw new Error('La respuesta del listado no contiene una lista de registros.')
       }
 
+     if (!Array.isArray(statsByTypeData)) {
+        throw new Error(
+          'La API devolvio estadisticas por tipo con formato inesperado.'
+        )
+      }
+
       setTypes(typeData)
       setMunicipalities(municipalityData)
       setDisasters(records)
+      setStats(statsData)
+      setStatsByType(statsByTypeData)
     } catch (err) {
       setError(err.message || 'No fue posible cargar los datos.')
     } finally {
@@ -157,6 +175,67 @@ function App() {
           {loading ? 'Consultando API' : error ? 'Revisar servicio' : 'API disponible'}
         </div>
       </header>
+       {stats && (
+  <section className="stats-grid" aria-label="Resumen estadístico">
+    {[
+      ['Total de desastres', stats.total_desastres],
+      ['Activos', stats.activos],
+      ['Registrados', stats.registrados],
+      ['Finalizados', stats.finalizados],
+      ['Municipios con eventos', stats.municipios_con_eventos],
+    ].map(([label, value]) => (
+      <article className="stat-card" key={label}>
+        <span>{label}</span>
+        <strong>{value}</strong>
+      </article>
+    ))}
+  </section>
+)}
+
+<section className="panel">
+  <div className="panel-heading">
+    <div>
+      <p className="section-kicker">ANÁLISIS ESTADÍSTICO</p>
+      <h2>Desastres por tipo</h2>
+      <p>Distribución de eventos registrados por categoría.</p>
+    </div>
+  </div>
+
+  {statsByType.length === 0 ? (
+    <p className="empty-state">No hay datos para representar.</p>
+  ) : (
+    <div className="chart-bars">
+      {statsByType.map((item) => {
+        const maxValue = Math.max(
+          1,
+          ...statsByType.map((row) => row.cantidad)
+        )
+
+        const percentage = (item.cantidad / maxValue) * 100
+
+        return (
+          <div className="chart-item" key={item.id_tipo_desastre}>
+            <div className="chart-label">
+              <span>{item.tipo_desastre}</span>
+              <strong>{item.cantidad}</strong>
+            </div>
+
+            <div className="chart-track">
+              <div
+                className="chart-fill"
+                style={{ width: `${percentage}%` }}
+              />
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )}
+  <p className="chart-note">
+    Visualización basada en los registros almacenados en PostgreSQL.
+    Los datos actuales son de prueba.
+  </p>
+</section>
 
       {error && (
         <div className="alert alert-error" role="alert">
