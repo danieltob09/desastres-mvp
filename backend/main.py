@@ -1,9 +1,12 @@
-﻿from fastapi.middleware.cors import CORSMiddleware
-from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, HTTPException, Depends
 import psycopg
 
 from backend.database import get_connection
 from backend.schemas import DisasterCreate
+from backend.auth.router import router as auth_router
+from backend.auth.dependencies import require_admin
+from backend.admin.router import router as admin_router
 
 app = FastAPI(
     title="Plataforma de análisis de desastres",
@@ -14,6 +17,10 @@ app = FastAPI(
     version="1.0.0",
 )
 
+app.include_router(auth_router)
+app.include_router(admin_router)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -21,8 +28,8 @@ app.add_middleware(
         "http://127.0.0.1:5173",
     ],
     allow_credentials=False,
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_methods=["GET", "POST", "PATCH"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 @app.get("/")
@@ -136,6 +143,7 @@ def listar_desastres():
                     ON m.id_municipio = d.id_municipio
                 JOIN departamentos AS dep
                     ON dep.id_departamento = m.id_departamento
+                WHERE d.estado_verificacion = 'verificado'
                 ORDER BY d.fecha_inicio DESC, d.id_desastre DESC
                 """
             ).fetchall()
@@ -183,6 +191,7 @@ def obtener_desastre(id_desastre: int):
                 JOIN departamentos AS dep
                     ON dep.id_departamento = m.id_departamento
                 WHERE d.id_desastre = %s
+                  AND d.estado_verificacion = 'verificado'
                 """,
                 (id_desastre,),
             ).fetchone()
@@ -201,7 +210,11 @@ def obtener_desastre(id_desastre: int):
         ) from exc
 
 
-@app.post("/desastres", status_code=201)
+@app.post(
+    "/desastres",
+    status_code=201,
+    dependencies=[Depends(require_admin)],
+)
 def crear_desastre(datos: DisasterCreate):
     try:
         with get_connection() as conn:
@@ -309,6 +322,7 @@ def resumen_estadisticas():
                     COUNT(DISTINCT id_municipio)
                         AS municipios_con_eventos
                 FROM desastres
+                WHERE estado_verificacion = 'verificado'
                 """
             ).fetchone()
 
@@ -333,6 +347,7 @@ def estadisticas_por_tipo():
                 FROM tipos_desastre AS td
                 JOIN desastres AS d
                     ON d.id_tipo_desastre = td.id_tipo_desastre
+                WHERE d.estado_verificacion = 'verificado'
                 GROUP BY
                     td.id_tipo_desastre,
                     td.nombre

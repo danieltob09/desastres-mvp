@@ -1,8 +1,4 @@
-.env
-.venv/
-__pycache__/
-*.pyc
-# Secretos y configuración local
+# Secretos y configuracion local
 .env
 .env.*
 !.env.example
@@ -21,9 +17,10 @@ frontend/dist/
 .idea/
 *.log
 
-# Archivos compilados de Python
-__pycache__/
-*.py[cod]
-
 # Respaldos locales
 *.bak
+*.backup
+*.dump
+
+# Diagnosticos temporales
+scripts/diagnostico_*.py
