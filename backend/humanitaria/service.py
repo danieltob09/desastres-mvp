@@ -1,0 +1,564 @@
+from backend.database import get_connection
+
+from backend.humanitaria.schemas import (
+    ComunidadCreate,
+    AfectacionCreate,
+    OrganizacionCreate,
+    RecursoCreate,
+)
+
+
+class ErrorHumanitario(Exception):
+    pass
+
+
+class ReferenciaInvalida(ErrorHumanitario):
+    pass
+
+
+class ConflictoHumanitario(ErrorHumanitario):
+    pass
+
+
+def listar_comunidades():
+    with get_connection() as conn:
+        return conn.execute("""
+            SELECT
+                c.id_comunidad,
+                c.id_municipio,
+                c.nombre,
+                c.descripcion,
+                c.direccion,
+                c.latitud,
+                c.longitud,
+                c.poblacion_estimada,
+                c.fecha_registro,
+                c.estado,
+                m.nombre AS municipio,
+                d.nombre AS departamento
+            FROM public.comunidades AS c
+            JOIN public.municipios AS m
+                ON m.id_municipio = c.id_municipio
+            JOIN public.departamentos AS d
+                ON d.id_departamento = m.id_departamento
+            ORDER BY c.nombre, c.id_comunidad
+        """).fetchall()
+
+
+def crear_comunidad(datos: ComunidadCreate):
+    with get_connection() as conn:
+        with conn.transaction():
+
+            municipio = conn.execute("""
+                SELECT id_municipio
+                FROM public.municipios
+                WHERE id_municipio = %s
+                FOR KEY SHARE
+            """, (datos.id_municipio,)).fetchone()
+
+            if municipio is None:
+                raise ReferenciaInvalida(
+                    "El municipio indicado no existe."
+                )
+
+            return conn.execute("""
+                INSERT INTO public.comunidades (
+                    id_municipio,
+                    nombre,
+                    descripcion,
+                    direccion,
+                    latitud,
+                    longitud,
+                    poblacion_estimada,
+                    estado
+                )
+                VALUES (
+                    %(id_municipio)s,
+                    %(nombre)s,
+                    %(descripcion)s,
+                    %(direccion)s,
+                    %(latitud)s,
+                    %(longitud)s,
+                    %(poblacion_estimada)s,
+                    %(estado)s
+                )
+                RETURNING
+                    id_comunidad,
+                    id_municipio,
+                    nombre,
+                    descripcion,
+                    direccion,
+                    latitud,
+                    longitud,
+                    poblacion_estimada,
+                    estado,
+                    fecha_registro
+            """, datos.model_dump()).fetchone()
+
+
+def listar_afectaciones():
+    with get_connection() as conn:
+        return conn.execute("""
+            SELECT
+                a.id_afectacion,
+                a.id_desastre,
+                a.id_comunidad,
+                a.personas_afectadas,
+                a.familias_afectadas,
+                a.personas_fallecidas,
+                a.personas_heridas,
+                a.personas_desaparecidas,
+                a.viviendas_afectadas,
+                a.perdidas_economicas,
+                a.descripcion,
+                a.fecha_reporte,
+                a.fecha_registro,
+                d.nombre AS desastre,
+                d.estado_verificacion,
+                c.nombre AS comunidad
+            FROM public.afectaciones AS a
+            JOIN public.desastres AS d
+                ON d.id_desastre = a.id_desastre
+            JOIN public.comunidades AS c
+                ON c.id_comunidad = a.id_comunidad
+            ORDER BY
+                a.fecha_reporte DESC,
+                a.id_afectacion DESC
+        """).fetchall()
+
+
+def crear_afectacion(datos: AfectacionCreate):
+    with get_connection() as conn:
+        with conn.transaction():
+
+            desastre = conn.execute("""
+                SELECT
+                    id_desastre,
+                    estado_verificacion
+                FROM public.desastres
+                WHERE id_desastre = %s
+                FOR SHARE
+            """, (datos.id_desastre,)).fetchone()
+
+            if desastre is None:
+                raise ReferenciaInvalida(
+                    "El desastre indicado no existe."
+                )
+
+            if desastre["estado_verificacion"] == "rechazado":
+                raise ConflictoHumanitario(
+                    "El desastre fue rechazado."
+                )
+
+            comunidad = conn.execute("""
+                SELECT
+                    id_comunidad,
+                    estado
+                FROM public.comunidades
+                WHERE id_comunidad = %s
+                FOR SHARE
+            """, (datos.id_comunidad,)).fetchone()
+
+            if comunidad is None:
+                raise ReferenciaInvalida(
+                    "La comunidad indicada no existe."
+                )
+
+            if not comunidad["estado"]:
+                raise ConflictoHumanitario(
+                    "La comunidad se encuentra inactiva."
+                )
+
+            return conn.execute("""
+                INSERT INTO public.afectaciones (
+                    id_desastre,
+                    id_comunidad,
+                    personas_afectadas,
+                    familias_afectadas,
+                    personas_fallecidas,
+                    personas_heridas,
+                    personas_desaparecidas,
+                    viviendas_afectadas,
+                    perdidas_economicas,
+                    descripcion,
+                    fecha_reporte
+                )
+                VALUES (
+                    %(id_desastre)s,
+                    %(id_comunidad)s,
+                    %(personas_afectadas)s,
+                    %(familias_afectadas)s,
+                    %(personas_fallecidas)s,
+                    %(personas_heridas)s,
+                    %(personas_desaparecidas)s,
+                    %(viviendas_afectadas)s,
+                    %(perdidas_economicas)s,
+                    %(descripcion)s,
+                    %(fecha_reporte)s
+                )
+                RETURNING *
+            """, datos.model_dump()).fetchone()
+
+
+def listar_organizaciones():
+    with get_connection() as conn:
+        return conn.execute("""
+            SELECT
+                id_organizacion,
+                nombre,
+                tipo,
+                correo,
+                telefono,
+                descripcion,
+                estado
+            FROM public.organizaciones
+            ORDER BY nombre, id_organizacion
+        """).fetchall()
+
+
+def crear_organizacion(datos: OrganizacionCreate):
+    with get_connection() as conn:
+        with conn.transaction():
+
+            return conn.execute("""
+                INSERT INTO public.organizaciones (
+                    nombre,
+                    tipo,
+                    correo,
+                    telefono,
+                    descripcion,
+                    estado
+                )
+                VALUES (
+                    %(nombre)s,
+                    %(tipo)s,
+                    %(correo)s,
+                    %(telefono)s,
+                    %(descripcion)s,
+                    %(estado)s
+                )
+                RETURNING *
+            """, datos.model_dump()).fetchone()
+
+
+def listar_categorias_necesidad():
+    with get_connection() as conn:
+        return conn.execute("""
+            SELECT
+                id_categoria,
+                nombre,
+                descripcion,
+                estado
+            FROM public.categorias_necesidad
+            WHERE estado = TRUE
+            ORDER BY nombre, id_categoria
+        """).fetchall()
+
+
+def listar_recursos():
+    with get_connection() as conn:
+        return conn.execute("""
+            SELECT
+                r.id_recurso,
+                r.id_categoria,
+                r.nombre,
+                r.descripcion,
+                r.unidad_medida,
+                r.estado,
+                c.nombre AS categoria,
+                c.estado AS categoria_activa
+            FROM public.recursos AS r
+            JOIN public.categorias_necesidad AS c
+                ON c.id_categoria = r.id_categoria
+            ORDER BY r.nombre, r.id_recurso
+        """).fetchall()
+
+
+def crear_recurso(datos: RecursoCreate):
+    with get_connection() as conn:
+        with conn.transaction():
+
+            categoria = conn.execute("""
+                SELECT
+                    id_categoria,
+                    estado
+                FROM public.categorias_necesidad
+                WHERE id_categoria = %s
+                FOR SHARE
+            """, (datos.id_categoria,)).fetchone()
+
+            if categoria is None:
+                raise ReferenciaInvalida(
+                    "La categoria indicada no existe."
+                )
+
+            if not categoria["estado"]:
+                raise ConflictoHumanitario(
+                    "La categoria se encuentra inactiva."
+                )
+
+            return conn.execute("""
+                INSERT INTO public.recursos (
+                    id_categoria,
+                    nombre,
+                    descripcion,
+                    unidad_medida,
+                    estado
+                )
+                VALUES (
+                    %(id_categoria)s,
+                    %(nombre)s,
+                    %(descripcion)s,
+                    %(unidad_medida)s,
+                    %(estado)s
+                )
+                RETURNING *
+            """, datos.model_dump()).fetchone()
+
+
+from backend.humanitaria.schemas import NecesidadCreate
+
+
+def listar_necesidades():
+
+    with get_connection() as conn:
+
+        return conn.execute("""
+            SELECT
+                n.id_necesidad,
+                n.id_afectacion,
+                n.id_categoria,
+                n.descripcion,
+                n.cantidad_requerida,
+                n.unidad_medida,
+                n.prioridad,
+                n.estado,
+                n.fecha_registro,
+                c.nombre AS categoria,
+                c.estado AS categoria_activa,
+                d.nombre AS desastre,
+                co.nombre AS comunidad
+            FROM public.necesidades AS n
+            JOIN public.categorias_necesidad AS c
+                ON c.id_categoria = n.id_categoria
+            JOIN public.afectaciones AS a
+                ON a.id_afectacion = n.id_afectacion
+            JOIN public.desastres AS d
+                ON d.id_desastre = a.id_desastre
+            JOIN public.comunidades AS co
+                ON co.id_comunidad = a.id_comunidad
+            ORDER BY
+                n.fecha_registro DESC,
+                n.id_necesidad DESC
+        """).fetchall()
+
+
+def crear_necesidad(datos: NecesidadCreate):
+
+    with get_connection() as conn:
+
+        with conn.transaction():
+
+            afectacion = conn.execute("""
+                SELECT id_afectacion
+                FROM public.afectaciones
+                WHERE id_afectacion = %s
+                FOR KEY SHARE
+            """, (datos.id_afectacion,)).fetchone()
+
+            if afectacion is None:
+                raise ReferenciaInvalida(
+                    "La afectacion indicada no existe."
+                )
+
+            categoria = conn.execute("""
+                SELECT id_categoria, estado
+                FROM public.categorias_necesidad
+                WHERE id_categoria = %s
+                FOR SHARE
+            """, (datos.id_categoria,)).fetchone()
+
+            if categoria is None:
+                raise ReferenciaInvalida(
+                    "La categoria indicada no existe."
+                )
+
+            if not categoria["estado"]:
+                raise ConflictoHumanitario(
+                    "La categoria se encuentra inactiva."
+                )
+
+            return conn.execute("""
+                INSERT INTO public.necesidades (
+                    id_afectacion,
+                    id_categoria,
+                    descripcion,
+                    cantidad_requerida,
+                    unidad_medida,
+                    prioridad
+                )
+                VALUES (
+                    %(id_afectacion)s,
+                    %(id_categoria)s,
+                    %(descripcion)s,
+                    %(cantidad_requerida)s,
+                    %(unidad_medida)s,
+                    %(prioridad)s
+                )
+                RETURNING *
+            """, datos.model_dump()).fetchone()
+
+
+from backend.humanitaria.schemas import AyudaCreate
+
+
+def listar_ayudas():
+
+    with get_connection() as conn:
+
+        return conn.execute("""
+            SELECT
+                ay.id_ayuda,
+                ay.id_afectacion,
+                ay.id_organizacion,
+                ay.id_recurso,
+                ay.cantidad,
+                ay.fecha_entrega,
+                ay.descripcion,
+                ay.estado,
+                ay.fecha_registro,
+                o.nombre AS organizacion,
+                o.estado AS organizacion_activa,
+                r.nombre AS recurso,
+                r.estado AS recurso_activo,
+                r.unidad_medida,
+                c.id_categoria,
+                c.nombre AS categoria,
+                c.estado AS categoria_activa,
+                d.nombre AS desastre,
+                co.nombre AS comunidad
+            FROM public.ayudas AS ay
+            JOIN public.organizaciones AS o
+                ON o.id_organizacion = ay.id_organizacion
+            JOIN public.recursos AS r
+                ON r.id_recurso = ay.id_recurso
+            JOIN public.categorias_necesidad AS c
+                ON c.id_categoria = r.id_categoria
+            JOIN public.afectaciones AS a
+                ON a.id_afectacion = ay.id_afectacion
+            JOIN public.desastres AS d
+                ON d.id_desastre = a.id_desastre
+            JOIN public.comunidades AS co
+                ON co.id_comunidad = a.id_comunidad
+            ORDER BY
+                ay.fecha_registro DESC,
+                ay.id_ayuda DESC
+        """).fetchall()
+
+
+def crear_ayuda(datos: AyudaCreate):
+
+    with get_connection() as conn:
+
+        with conn.transaction():
+
+            conn.execute("""
+                SET TRANSACTION ISOLATION LEVEL
+                READ COMMITTED
+            """)
+
+            afectacion = conn.execute("""
+                SELECT id_afectacion
+                FROM public.afectaciones
+                WHERE id_afectacion = %s
+                FOR KEY SHARE
+            """, (
+                datos.id_afectacion,
+            )).fetchone()
+
+            if afectacion is None:
+                raise ReferenciaInvalida(
+                    "La afectacion indicada no existe."
+                )
+
+            organizacion = conn.execute("""
+                SELECT id_organizacion
+                FROM public.organizaciones
+                WHERE id_organizacion = %s
+                FOR KEY SHARE
+            """, (
+                datos.id_organizacion,
+            )).fetchone()
+
+            if organizacion is None:
+                raise ReferenciaInvalida(
+                    "La organizacion indicada no existe."
+                )
+
+            recurso = conn.execute("""
+                SELECT
+                    id_recurso,
+                    id_categoria,
+                    estado,
+                    lower(btrim(unidad_medida)) =
+                        lower(btrim(%s::text))
+                        AS unidad_coincide
+                FROM public.recursos
+                WHERE id_recurso = %s
+                FOR SHARE
+            """, (
+                datos.unidad_medida_esperada,
+                datos.id_recurso
+            )).fetchone()
+
+            if recurso is None:
+                raise ReferenciaInvalida(
+                    "El recurso indicado no existe."
+                )
+
+            if not recurso["estado"]:
+                raise ConflictoHumanitario(
+                    "El recurso se encuentra inactivo."
+                )
+
+            if (
+                recurso["id_categoria"]
+                != datos.id_categoria_esperada
+            ):
+                raise ConflictoHumanitario(
+                    "La categoria del recurso no coincide "
+                    "con la categoria esperada."
+                )
+
+            if not recurso["unidad_coincide"]:
+                raise ConflictoHumanitario(
+                    "La unidad de medida del recurso no "
+                    "coincide con la unidad esperada."
+                )
+
+            parametros = datos.model_dump(
+                exclude={
+                    "id_categoria_esperada",
+                    "unidad_medida_esperada"
+                }
+            )
+
+            return conn.execute("""
+                INSERT INTO public.ayudas (
+                    id_afectacion,
+                    id_organizacion,
+                    id_recurso,
+                    cantidad,
+                    fecha_entrega,
+                    descripcion
+                )
+                VALUES (
+                    %(id_afectacion)s,
+                    %(id_organizacion)s,
+                    %(id_recurso)s,
+                    %(cantidad)s,
+                    %(fecha_entrega)s,
+                    %(descripcion)s
+                )
+                RETURNING *
+            """, parametros).fetchone()

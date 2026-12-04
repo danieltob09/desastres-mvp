@@ -7,6 +7,7 @@ from backend.schemas import DisasterCreate
 from backend.auth.router import router as auth_router
 from backend.auth.dependencies import require_admin
 from backend.admin.router import router as admin_router
+from backend.humanitaria.router import router as humanitaria_router
 
 app = FastAPI(
     title="Plataforma de análisis de desastres",
@@ -19,6 +20,7 @@ app = FastAPI(
 
 app.include_router(auth_router)
 app.include_router(admin_router)
+app.include_router(humanitaria_router)
 
 
 app.add_middleware(
