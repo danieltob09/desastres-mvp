@@ -105,7 +105,7 @@ def preparar():
             INSERT INTO public.ayudas
                 (id_afectacion, id_organizacion,
                  id_recurso, cantidad,
-                 fecha_entrega, estado)
+                 fecha_entrega_prevista, estado)
             VALUES (%s, %s, %s, 200,
                     CURRENT_DATE, 'registrada')
             RETURNING id_ayuda

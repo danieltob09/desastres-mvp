@@ -244,13 +244,52 @@ def main():
             "id_categoria_esperada": ids["categoria_activa"],
             "unidad_medida_esperada": "litros",
             "cantidad": "500.00",
-            "fecha_entrega": date.today().isoformat(),
+            "fecha_entrega_prevista": date.today().isoformat(),
             "descripcion": marca
         }
 
         print("\n=== PRUEBAS FUNCIONALES ===")
 
         probar("AYU-001", "GET", 200, token=token)
+
+        print("\n=== CONTRATO DE FECHAS ===")
+
+        payload_sin_fecha = {
+            **datos,
+            "descripcion": f"{marca}-FEC-001"
+        }
+
+        payload_sin_fecha.pop("fecha_entrega_prevista")
+
+        probar(
+            "FEC-001", "POST", 422,
+            datos=payload_sin_fecha,
+            token=token
+        )
+
+        payload_anterior = {
+            **datos,
+            "fecha_entrega": datos["fecha_entrega_prevista"],
+            "descripcion": f"{marca}-FEC-002"
+        }
+
+        probar(
+            "FEC-002", "POST", 422,
+            datos=payload_anterior,
+            token=token
+        )
+
+        payload_efectiva = {
+            **datos,
+            "fecha_entrega_efectiva": date.today().isoformat(),
+            "descripcion": f"{marca}-FEC-003"
+        }
+
+        probar(
+            "FEC-003", "POST", 422,
+            datos=payload_efectiva,
+            token=token
+        )
 
         casos = [
             ("AYU-002", {}, 201, None),
@@ -313,7 +352,7 @@ def main():
             }, 422, None),
 
             ("AYU-016", {
-                "fecha_entrega": "fecha-invalida"
+                "fecha_entrega_prevista": "fecha-invalida"
             }, 422, None),
 
             ("AYU-017", {
@@ -341,6 +380,7 @@ def main():
                 creadas.append({
                     "id_ayuda": respuesta["id_ayuda"],
                     "estado": respuesta["estado"],
+                    "respuesta_post": respuesta,
                     "datos": payload
                 })
 
@@ -373,6 +413,25 @@ def main():
         }
 
         validar(
+            "FEC-004 | Fecha efectiva NULL en PostgreSQL",
+            len(filas) == 5
+            and all(
+                fila["fecha_entrega_efectiva"] is None
+                for fila in filas
+            )
+        )
+
+        validar(
+            "FEC-005 | Fecha efectiva NULL en POST",
+            len(creadas) == 5
+            and all(
+                "fecha_entrega_efectiva" in a["respuesta_post"]
+                and a["respuesta_post"]["fecha_entrega_efectiva"] is None
+                for a in creadas
+            )
+        )
+
+        validar(
             "INT-003 | Persistencia exacta",
             len(filas) == 5
             and set(por_id) == {
@@ -390,9 +449,9 @@ def main():
                     == a["datos"]["id_recurso"]
                 and por_id[a["id_ayuda"]]["descripcion"]
                     == a["datos"]["descripcion"]
-                and por_id[a["id_ayuda"]]["fecha_entrega"]
+                and por_id[a["id_ayuda"]]["fecha_entrega_prevista"]
                     == date.fromisoformat(
-                        a["datos"]["fecha_entrega"]
+                        a["datos"]["fecha_entrega_prevista"]
                     )
                 for a in creadas
             )
@@ -411,6 +470,35 @@ def main():
         validar(
             "INT-004 | Consulta administrativa",
             set(propias) == set(por_id)
+        )
+
+        validar(
+            "FEC-006 | Fecha efectiva NULL en GET",
+            codigo == 200
+            and len(propias) == 5
+            and all(
+                "fecha_entrega_efectiva" in fila
+                and fila["fecha_entrega_efectiva"] is None
+                for fila in propias.values()
+            )
+        )
+
+        validar(
+            "FEC-007 | Fecha prevista consistente",
+            len(creadas) == 5
+            and all(
+                a["id_ayuda"] in propias
+                and a["id_ayuda"] in por_id
+                and a["respuesta_post"]["fecha_entrega_prevista"]
+                    == a["datos"]["fecha_entrega_prevista"]
+                and propias[a["id_ayuda"]]["fecha_entrega_prevista"]
+                    == a["datos"]["fecha_entrega_prevista"]
+                and por_id[a["id_ayuda"]]["fecha_entrega_prevista"]
+                    == date.fromisoformat(
+                        a["datos"]["fecha_entrega_prevista"]
+                    )
+                for a in creadas
+            )
         )
 
         validar(
@@ -618,10 +706,12 @@ def main():
             residual == 0
         )
 
-    if aprobadas != 33:
+    total_esperado = 40
+
+    if aprobadas != total_esperado:
         raise RuntimeError("Cantidad de pruebas inesperada")
 
-    print(f"\nRESULTADO: {aprobadas}/33 PASS")
+    print(f"\nRESULTADO: {aprobadas}/{total_esperado} PASS")
 
 
 if __name__ == "__main__":

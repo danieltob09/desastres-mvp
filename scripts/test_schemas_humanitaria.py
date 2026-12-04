@@ -48,7 +48,7 @@ CASOS_VALIDOS = [
         "id_categoria_esperada": 2,
         "unidad_medida_esperada": "litros",
         "cantidad": "200.00",
-        "fecha_entrega": "2026-12-02"
+        "fecha_entrega_prevista": "2026-12-02"
     }),
     (AsignacionCreate, {
         "id_ayuda": 1,

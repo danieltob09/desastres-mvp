@@ -295,7 +295,7 @@ def probar_con_003():
                     id_organizacion,
                     id_recurso,
                     cantidad,
-                    fecha_entrega,
+                    fecha_entrega_prevista,
                     estado
                 )
                 VALUES (

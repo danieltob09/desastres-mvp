@@ -423,7 +423,8 @@ def listar_ayudas():
                 ay.id_organizacion,
                 ay.id_recurso,
                 ay.cantidad,
-                ay.fecha_entrega,
+                ay.fecha_entrega_prevista,
+                ay.fecha_entrega_efectiva,
                 ay.descripcion,
                 ay.estado,
                 ay.fecha_registro,
@@ -549,7 +550,7 @@ def crear_ayuda(datos: AyudaCreate):
                     id_organizacion,
                     id_recurso,
                     cantidad,
-                    fecha_entrega,
+                    fecha_entrega_prevista,
                     descripcion
                 )
                 VALUES (
@@ -557,7 +558,7 @@ def crear_ayuda(datos: AyudaCreate):
                     %(id_organizacion)s,
                     %(id_recurso)s,
                     %(cantidad)s,
-                    %(fecha_entrega)s,
+                    %(fecha_entrega_prevista)s,
                     %(descripcion)s
                 )
                 RETURNING *

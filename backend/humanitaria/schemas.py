@@ -178,7 +178,7 @@ class AyudaCreate(ModeloHumanitario):
     unidad_medida_esperada: UnidadMedida
 
     cantidad: Cantidad
-    fecha_entrega: date
+    fecha_entrega_prevista: date
     descripcion: str | None = None
 
 

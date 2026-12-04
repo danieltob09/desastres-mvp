@@ -63,7 +63,7 @@ def registrar_ayuda(conn, ids, recurso):
             id_organizacion,
             id_recurso,
             cantidad,
-            fecha_entrega,
+            fecha_entrega_prevista,
             estado
         )
         VALUES (
