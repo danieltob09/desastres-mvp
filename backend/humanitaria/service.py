@@ -409,7 +409,7 @@ def crear_necesidad(datos: NecesidadCreate):
             """, datos.model_dump()).fetchone()
 
 
-from backend.humanitaria.schemas import AyudaCreate
+from backend.humanitaria.schemas import AyudaCreate, AyudaEstadoUpdate
 
 
 def listar_ayudas():
@@ -563,3 +563,138 @@ def crear_ayuda(datos: AyudaCreate):
                 )
                 RETURNING *
             """, parametros).fetchone()
+
+
+# Gestion transaccional de estados de ayudas
+
+class RecursoNoEncontrado(ErrorHumanitario):
+    pass
+
+
+def actualizar_estado_ayuda(
+    id_ayuda: int,
+    datos: AyudaEstadoUpdate
+):
+
+    with get_connection() as conn:
+
+        with conn.transaction():
+
+            conn.execute("""
+                SET TRANSACTION ISOLATION LEVEL
+                READ COMMITTED
+            """)
+
+            ayuda = conn.execute("""
+                SELECT
+                    id_ayuda,
+                    estado,
+                    fecha_entrega_efectiva,
+                    CURRENT_DATE AS hoy
+                FROM public.ayudas
+                WHERE id_ayuda = %s
+                FOR UPDATE
+            """, (id_ayuda,)).fetchone()
+
+            if ayuda is None:
+                raise RecursoNoEncontrado(
+                    "La ayuda indicada no existe."
+                )
+
+            actual = ayuda["estado"]
+            destino = datos.estado
+
+            fecha_actual = ayuda[
+                "fecha_entrega_efectiva"
+            ]
+
+            fecha_enviada = (
+                "fecha_entrega_efectiva"
+                in datos.model_fields_set
+            )
+
+            fecha_solicitada = (
+                datos.fecha_entrega_efectiva
+            )
+
+            fecha_final = fecha_actual
+
+            if actual == destino:
+
+                if (
+                    fecha_enviada
+                    and fecha_solicitada != fecha_actual
+                ):
+                    raise ConflictoHumanitario(
+                        "La fecha efectiva requiere "
+                        "una transicion de estado."
+                    )
+
+            elif (
+                actual == "registrada"
+                and destino == "entregada"
+            ):
+
+                if fecha_solicitada is None:
+                    raise ConflictoHumanitario(
+                        "La entrega requiere una "
+                        "fecha efectiva."
+                    )
+
+                if fecha_solicitada > ayuda["hoy"]:
+                    raise ConflictoHumanitario(
+                        "La fecha efectiva no puede "
+                        "ser futura."
+                    )
+
+                fecha_final = fecha_solicitada
+
+            elif (actual, destino) in (
+                ("entregada", "verificada"),
+                ("verificada", "entregada")
+            ):
+
+                if (
+                    fecha_enviada
+                    and fecha_solicitada != fecha_actual
+                ):
+                    raise ConflictoHumanitario(
+                        "La transicion debe conservar "
+                        "la fecha efectiva."
+                    )
+
+            elif (
+                actual == "entregada"
+                and destino == "registrada"
+            ):
+
+                if (
+                    fecha_enviada
+                    and fecha_solicitada is not None
+                ):
+                    raise ConflictoHumanitario(
+                        "Una ayuda registrada no "
+                        "admite fecha efectiva."
+                    )
+
+                fecha_final = None
+
+            else:
+
+                raise ConflictoHumanitario(
+                    f"Transicion de ayuda no permitida: "
+                    f"{actual} -> {destino}"
+                )
+
+            return conn.execute("""
+                UPDATE public.ayudas
+                SET
+                    estado = %s,
+                    fecha_entrega_efectiva = %s
+                WHERE id_ayuda = %s
+                RETURNING *
+            """, (
+                destino,
+                fecha_final,
+                id_ayuda
+            )).fetchone()

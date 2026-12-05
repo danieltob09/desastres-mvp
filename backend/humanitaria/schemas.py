@@ -186,3 +186,17 @@ class AsignacionCreate(ModeloHumanitario):
     id_ayuda: Identificador
     id_necesidad: Identificador
     cantidad_asignada: Cantidad
+
+
+# Gestion de estados de ayudas
+
+EstadoAyuda = Literal[
+    "registrada",
+    "entregada",
+    "verificada"
+]
+
+
+class AyudaEstadoUpdate(ModeloHumanitario):
+    estado: EstadoAyuda
+    fecha_entrega_efectiva: date | None = None

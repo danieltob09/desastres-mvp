@@ -31,6 +31,12 @@ def ejecutar_servicio(operacion, *args):
     try:
         return operacion(*args)
 
+    except service.RecursoNoEncontrado as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc)
+        ) from exc
+
     except service.ReferenciaInvalida as exc:
         raise HTTPException(
             status_code=422,
@@ -83,6 +89,19 @@ def ejecutar_servicio(operacion, *args):
         ) from exc
 
     except psycopg.Error as exc:
+
+        conflictos_estado = {
+            "ZH001": "Transicion de ayuda no permitida.",
+            "ZH002": "Fecha efectiva incompatible con el estado.",
+            "ZH003": "Estado inicial de ayuda no permitido.",
+        }
+
+        if exc.sqlstate in conflictos_estado:
+            raise HTTPException(
+                status_code=409,
+                detail=conflictos_estado[exc.sqlstate]
+            ) from exc
+
         logger.error(
             "Error de persistencia humanitaria: %s",
             exc.sqlstate
@@ -179,7 +198,11 @@ def registrar_necesidad(datos: NecesidadCreate):
     return ejecutar_servicio(crear_necesidad, datos)
 
 
-from backend.humanitaria.schemas import AyudaCreate
+from backend.humanitaria.schemas import (
+    AyudaCreate,
+    AyudaEstadoUpdate,
+    Identificador,
+)
 
 from backend.humanitaria.service import (
     listar_ayudas,
@@ -195,3 +218,15 @@ def obtener_ayudas():
 @router.post("/ayudas", status_code=201)
 def registrar_ayuda(datos: AyudaCreate):
     return ejecutar_servicio(crear_ayuda, datos)
+
+
+@router.patch("/ayudas/{id_ayuda}/estado", status_code=200)
+def cambiar_estado_ayuda(
+    id_ayuda: Identificador,
+    datos: AyudaEstadoUpdate
+):
+    return ejecutar_servicio(
+        service.actualizar_estado_ayuda,
+        id_ayuda,
+        datos
+    )
