@@ -201,6 +201,7 @@ def registrar_necesidad(datos: NecesidadCreate):
 from backend.humanitaria.schemas import (
     AyudaCreate,
     AyudaEstadoUpdate,
+    AsignacionCreate,
     Identificador,
 )
 
@@ -228,5 +229,20 @@ def cambiar_estado_ayuda(
     return ejecutar_servicio(
         service.actualizar_estado_ayuda,
         id_ayuda,
+        datos
+    )
+
+
+@router.get("/asignaciones")
+def obtener_asignaciones():
+    return ejecutar_servicio(
+        service.listar_asignaciones
+    )
+
+
+@router.post("/asignaciones", status_code=201)
+def registrar_asignacion(datos: AsignacionCreate):
+    return ejecutar_servicio(
+        service.crear_asignacion,
         datos
     )

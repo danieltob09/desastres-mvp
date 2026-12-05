@@ -409,7 +409,11 @@ def crear_necesidad(datos: NecesidadCreate):
             """, datos.model_dump()).fetchone()
 
 
-from backend.humanitaria.schemas import AyudaCreate, AyudaEstadoUpdate
+from backend.humanitaria.schemas import (
+    AyudaCreate,
+    AyudaEstadoUpdate,
+    AsignacionCreate,
+)
 
 
 def listar_ayudas():
@@ -698,3 +702,207 @@ def actualizar_estado_ayuda(
                 fecha_final,
                 id_ayuda
             )).fetchone()
+
+
+# Gestion transaccional de asignaciones
+
+def listar_asignaciones():
+    with get_connection() as conn:
+        return conn.execute("""
+            SELECT
+                an.id_ayuda_necesidad,
+                an.id_ayuda,
+                an.id_necesidad,
+                an.cantidad_asignada,
+                n.id_afectacion,
+                n.descripcion AS necesidad,
+                n.cantidad_requerida,
+                r.nombre AS recurso,
+                r.unidad_medida,
+                o.nombre AS organizacion,
+                ay.estado AS estado_ayuda
+            FROM public.ayudas_necesidades AS an
+            JOIN public.ayudas AS ay
+                ON ay.id_ayuda = an.id_ayuda
+            JOIN public.necesidades AS n
+                ON n.id_necesidad = an.id_necesidad
+            JOIN public.recursos AS r
+                ON r.id_recurso = ay.id_recurso
+            JOIN public.organizaciones AS o
+                ON o.id_organizacion = ay.id_organizacion
+            ORDER BY an.id_ayuda_necesidad DESC
+        """).fetchall()
+
+
+def crear_asignacion(datos: AsignacionCreate):
+
+    with get_connection() as conn:
+
+        with conn.transaction():
+
+            conn.execute("""
+                SET TRANSACTION ISOLATION LEVEL
+                READ COMMITTED
+            """)
+
+            # 1. Bloquear ayuda.
+
+            ayuda = conn.execute("""
+                SELECT
+                    id_ayuda,
+                    id_afectacion,
+                    id_recurso,
+                    cantidad
+                FROM public.ayudas
+                WHERE id_ayuda = %s
+                FOR UPDATE
+            """, (datos.id_ayuda,)).fetchone()
+
+            if ayuda is None:
+                raise ReferenciaInvalida(
+                    "La ayuda indicada no existe."
+                )
+
+            # 2. Bloquear necesidad.
+
+            necesidad = conn.execute("""
+                SELECT
+                    id_necesidad,
+                    id_afectacion,
+                    id_categoria,
+                    unidad_medida,
+                    cantidad_requerida
+                FROM public.necesidades
+                WHERE id_necesidad = %s
+                FOR UPDATE
+            """, (datos.id_necesidad,)).fetchone()
+
+            if necesidad is None:
+                raise ReferenciaInvalida(
+                    "La necesidad indicada no existe."
+                )
+
+            # 3. Bloquear recurso.
+
+            recurso = conn.execute("""
+                SELECT
+                    id_recurso,
+                    id_categoria,
+                    lower(btrim(unidad_medida)) =
+                        lower(btrim(%s::text))
+                        AS unidad_coincide
+                FROM public.recursos
+                WHERE id_recurso = %s
+                FOR SHARE
+            """, (
+                necesidad["unidad_medida"],
+                ayuda["id_recurso"]
+            )).fetchone()
+
+            if recurso is None:
+                raise ReferenciaInvalida(
+                    "El recurso asociado no existe."
+                )
+
+            # 4. Validar compatibilidad.
+
+            if (
+                ayuda["id_afectacion"]
+                != necesidad["id_afectacion"]
+            ):
+                raise ConflictoHumanitario(
+                    "La ayuda y la necesidad pertenecen "
+                    "a afectaciones diferentes."
+                )
+
+            if (
+                recurso["id_categoria"]
+                != necesidad["id_categoria"]
+            ):
+                raise ConflictoHumanitario(
+                    "La categoria del recurso no "
+                    "coincide con la necesidad."
+                )
+
+            if not recurso["unidad_coincide"]:
+                raise ConflictoHumanitario(
+                    "Las unidades de medida "
+                    "no son compatibles."
+                )
+
+            # 5. Impedir asignaciones duplicadas.
+
+            existente = conn.execute("""
+                SELECT id_ayuda_necesidad
+                FROM public.ayudas_necesidades
+                WHERE id_ayuda = %s
+                  AND id_necesidad = %s
+            """, (
+                datos.id_ayuda,
+                datos.id_necesidad
+            )).fetchone()
+
+            if existente is not None:
+                raise ConflictoHumanitario(
+                    "La asignacion ya existe."
+                )
+
+            # 6. Consultar cantidades bajo bloqueo.
+
+            total_ayuda = conn.execute("""
+                SELECT
+                    COALESCE(SUM(cantidad_asignada), 0)
+                    AS total
+                FROM public.ayudas_necesidades
+                WHERE id_ayuda = %s
+            """, (datos.id_ayuda,)).fetchone()["total"]
+
+            total_necesidad = conn.execute("""
+                SELECT
+                    COALESCE(SUM(cantidad_asignada), 0)
+                    AS total
+                FROM public.ayudas_necesidades
+                WHERE id_necesidad = %s
+            """, (
+                datos.id_necesidad,
+            )).fetchone()["total"]
+
+            # 7. Validar disponibilidad.
+
+            if (
+                total_ayuda + datos.cantidad_asignada
+                > ayuda["cantidad"]
+            ):
+                raise ConflictoHumanitario(
+                    "Cantidad asignada supera la "
+                    "disponibilidad de la ayuda."
+                )
+
+            if (
+                total_necesidad + datos.cantidad_asignada
+                > necesidad["cantidad_requerida"]
+            ):
+                raise ConflictoHumanitario(
+                    "Cantidad asignada supera "
+                    "la necesidad requerida."
+                )
+
+            # 8. Registrar bajo proteccion del trigger.
+
+            return conn.execute("""
+                INSERT INTO public.ayudas_necesidades (
+                    id_ayuda,
+                    id_necesidad,
+                    cantidad_asignada
+                )
+                VALUES (
+                    %(id_ayuda)s,
+                    %(id_necesidad)s,
+                    %(cantidad_asignada)s
+                )
+                RETURNING
+                    id_ayuda_necesidad,
+                    id_ayuda,
+                    id_necesidad,
+                    cantidad_asignada
+            """, datos.model_dump()).fetchone()
