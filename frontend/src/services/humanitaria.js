@@ -32,3 +32,23 @@ export function listarAfectaciones(request) {
 export function registrarAfectacion(request, datos) {
   return registrar(request, '/admin/afectaciones', datos)
 }
+
+export function listarOrganizaciones(request) {
+  return listar(request, '/admin/organizaciones')
+}
+
+export function registrarOrganizacion(request, datos) {
+  return registrar(request, '/admin/organizaciones', datos)
+}
+
+export function listarRecursos(request) {
+  return listar(request, '/admin/recursos')
+}
+
+export function registrarRecurso(request, datos) {
+  return registrar(request, '/admin/recursos', datos)
+}
+
+export function listarCategoriasNecesidad(request) {
+  return listar(request, '/admin/catalogos/categorias-necesidad')
+}

@@ -4,6 +4,8 @@ import NavegacionAdmin from '../components/NavegacionAdmin.jsx'
 import GestionDesastres from '../components/GestionDesastres.jsx'
 import GestionComunidades from '../components/GestionComunidades.jsx'
 import GestionAfectaciones from '../components/GestionAfectaciones.jsx'
+import GestionOrganizaciones from '../components/GestionOrganizaciones.jsx'
+import GestionRecursos from '../components/GestionRecursos.jsx'
 
 export default function Administracion() {
   const { user, logout } = useAuth()
@@ -49,6 +51,14 @@ export default function Administracion() {
 
       {modulo === 'afectaciones' && (
         <GestionAfectaciones />
+      )}
+
+      {modulo === 'organizaciones' && (
+        <GestionOrganizaciones />
+      )}
+
+      {modulo === 'recursos' && (
+        <GestionRecursos />
       )}
     </main>
   )
