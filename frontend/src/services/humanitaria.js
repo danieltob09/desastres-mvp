@@ -52,3 +52,11 @@ export function registrarRecurso(request, datos) {
 export function listarCategoriasNecesidad(request) {
   return listar(request, '/admin/catalogos/categorias-necesidad')
 }
+
+export function listarNecesidades(request) {
+  return listar(request, '/admin/necesidades')
+}
+
+export function registrarNecesidad(request, datos) {
+  return registrar(request, '/admin/necesidades', datos)
+}

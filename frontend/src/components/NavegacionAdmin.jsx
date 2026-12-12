@@ -4,7 +4,7 @@ const MODULOS = [
   ['afectaciones', 'Afectaciones', true],
   ['organizaciones', 'Organizaciones', true],
   ['recursos', 'Recursos', true],
-  ['necesidades', 'Necesidades', false],
+  ['necesidades', 'Necesidades', true],
   ['ayudas', 'Ayudas', false],
   ['asignaciones', 'Asignaciones', false],
 ]
