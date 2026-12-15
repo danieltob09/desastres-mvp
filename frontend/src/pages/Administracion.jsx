@@ -7,6 +7,8 @@ import GestionAfectaciones from '../components/GestionAfectaciones.jsx'
 import GestionOrganizaciones from '../components/GestionOrganizaciones.jsx'
 import GestionRecursos from '../components/GestionRecursos.jsx'
 import GestionNecesidades from '../components/GestionNecesidades.jsx'
+import GestionAyudas from '../components/GestionAyudas.jsx'
+import GestionAsignaciones from '../components/GestionAsignaciones.jsx'
 
 export default function Administracion() {
   const { user, logout } = useAuth()
@@ -64,6 +66,14 @@ export default function Administracion() {
 
       {modulo === 'necesidades' && (
         <GestionNecesidades />
+      )}
+
+      {modulo === 'ayudas' && (
+        <GestionAyudas />
+      )}
+
+      {modulo === 'asignaciones' && (
+        <GestionAsignaciones />
       )}
     </main>
   )

@@ -5,8 +5,8 @@ const MODULOS = [
   ['organizaciones', 'Organizaciones', true],
   ['recursos', 'Recursos', true],
   ['necesidades', 'Necesidades', true],
-  ['ayudas', 'Ayudas', false],
-  ['asignaciones', 'Asignaciones', false],
+  ['ayudas', 'Ayudas', true],
+  ['asignaciones', 'Asignaciones', true],
 ]
 
 export default function NavegacionAdmin({

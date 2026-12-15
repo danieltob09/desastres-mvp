@@ -60,3 +60,38 @@ export function listarNecesidades(request) {
 export function registrarNecesidad(request, datos) {
   return registrar(request, '/admin/necesidades', datos)
 }
+
+export function listarAyudas(request) {
+  return listar(request, '/admin/ayudas')
+}
+
+export function registrarAyuda(request, datos) {
+  return registrar(request, '/admin/ayudas', datos)
+}
+
+export async function actualizarEstadoAyuda(
+  request,
+  idAyuda,
+  datos
+) {
+  if (
+    !Number.isInteger(idAyuda) ||
+    idAyuda <= 0 ||
+    idAyuda > 2147483647
+  ) {
+    throw new Error('Identificador de ayuda invalido.')
+  }
+
+  return request(`/admin/ayudas/${idAyuda}/estado`, {
+    method: 'PATCH',
+    body: JSON.stringify(datos),
+  })
+}
+
+export function listarAsignaciones(request) {
+  return listar(request, '/admin/asignaciones')
+}
+
+export function registrarAsignacion(request, datos) {
+  return registrar(request, '/admin/asignaciones', datos)
+}
