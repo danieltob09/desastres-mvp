@@ -332,13 +332,19 @@ def listar_necesidades():
                 n.cantidad_requerida,
                 n.unidad_medida,
                 n.prioridad,
-                n.estado,
+                v.estado_calculado AS estado,
+                v.cantidad_asignada,
+                v.cantidad_verificada,
+                v.saldo_asignacion,
+                v.saldo_atencion,
                 n.fecha_registro,
                 c.nombre AS categoria,
                 c.estado AS categoria_activa,
                 d.nombre AS desastre,
                 co.nombre AS comunidad
             FROM public.necesidades AS n
+            JOIN public.v_estados_necesidades AS v
+                ON v.id_necesidad = n.id_necesidad
             JOIN public.categorias_necesidad AS c
                 ON c.id_categoria = n.id_categoria
             JOIN public.afectaciones AS a
