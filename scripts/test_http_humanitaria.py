@@ -1,5 +1,8 @@
-﻿import json
+import json
 from getpass import getpass
+from uuid import uuid4
+from datetime import date
+from scripts.test_concurrencia_asignaciones import conectar
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
@@ -34,6 +37,116 @@ def solicitar(metodo, ruta, datos=None, token=None):
         return exc.code, json.loads(exc.read())
 
 
+
+def validar_laboratorio(conn):
+    base = conn.execute(
+        "SELECT current_database() AS db"
+    ).fetchone()["db"]
+
+    if base != LAB:
+        raise RuntimeError("Base de datos incorrecta")
+
+
+def preparar_comunidades(marca):
+
+    with conectar() as conn:
+
+        validar_laboratorio(conn)
+
+        conn.execute("SET LOCAL lock_timeout = '5s'")
+        conn.execute("SET LOCAL statement_timeout = '15s'")
+
+        municipio = conn.execute("""
+            SELECT id_municipio
+            FROM public.municipios
+            WHERE id_municipio = 149
+        """).fetchone()
+
+        assert municipio is not None
+
+        desastres = conn.execute("""
+            SELECT id_desastre, estado_verificacion
+            FROM public.desastres
+            WHERE id_desastre IN (2, 3)
+        """).fetchall()
+
+        estados = {
+            d["id_desastre"]: d["estado_verificacion"]
+            for d in desastres
+        }
+
+        assert estados == {
+            2: "rechazado",
+            3: "verificado",
+        }, estados
+
+        ids = []
+
+        for sufijo, estado in (
+            ("INACTIVA", False),
+            ("ACTIVA", True),
+        ):
+
+            fila = conn.execute("""
+                INSERT INTO public.comunidades (
+                    id_municipio,
+                    nombre,
+                    estado
+                )
+                VALUES (149, %s, %s)
+                RETURNING id_comunidad
+            """, (
+                f"{marca}-{sufijo}",
+                estado,
+            )).fetchone()
+
+            ids.append(fila["id_comunidad"])
+
+        conn.commit()
+
+    print("PASS | Comunidades temporales:", ids)
+
+    return ids
+
+
+def limpiar_comunidades(marca):
+
+    with conectar() as conn:
+
+        validar_laboratorio(conn)
+
+        conn.execute("SET LOCAL lock_timeout = '5s'")
+        conn.execute("SET LOCAL statement_timeout = '15s'")
+
+        filas = conn.execute("""
+            SELECT id_comunidad
+            FROM public.comunidades
+            WHERE nombre IN (%s, %s)
+            FOR UPDATE
+        """, (
+            f"{marca}-INACTIVA",
+            f"{marca}-ACTIVA",
+        )).fetchall()
+
+        for fila in filas:
+
+            identificador = fila["id_comunidad"]
+
+            conn.execute("""
+                DELETE FROM public.afectaciones
+                WHERE id_comunidad = %s
+            """, (identificador,))
+
+            conn.execute("""
+                DELETE FROM public.comunidades
+                WHERE id_comunidad = %s
+            """, (identificador,))
+
+        conn.commit()
+
+    print("PASS | Limpieza de comunidades temporales")
+
+
 def main():
 
     codigo, health = solicitar("GET", "/health")
@@ -65,93 +178,114 @@ def main():
 
     print("AUTENTICACION: PASS")
 
-    casos = [
-        (
-            "HTTP-006",
-            "/admin/comunidades",
-            {
-                "id_municipio": 2147483647,
-                "nombre": "LAB-HUM-003 Referencia invalida"
-            },
-            422,
-            "El municipio indicado no existe.",
-            token
-        ),
-        (
-            "HTTP-009",
-            "/admin/afectaciones",
-            {
-                "id_desastre": 3,
-                "id_comunidad": 87,
-                "fecha_reporte": "2026-12-02"
-            },
-            409,
-            "La comunidad se encuentra inactiva.",
-            token
-        ),
-        (
-            "HTTP-010",
-            "/admin/afectaciones",
-            {
-                "id_desastre": 2,
-                "id_comunidad": 89,
-                "fecha_reporte": "2026-12-02"
-            },
-            409,
-            "El desastre fue rechazado.",
-            token
-        ),
-        (
-            "HTTP-011A",
-            "/admin/comunidades",
-            {
-                "id_municipio": 149,
-                "nombre": "LAB-HUM-003 Sin autenticacion"
-            },
-            401,
-            "Credenciales invalidas o expiradas",
-            None
-        ),
-        (
-            "HTTP-011B",
-            "/admin/afectaciones",
-            {
-                "id_desastre": 3,
-                "id_comunidad": 89,
-                "fecha_reporte": "2026-12-03"
-            },
-            401,
-            "Credenciales invalidas o expiradas",
-            None
-        )
-    ]
+    marca = "LAB-HUM-" + uuid4().hex
 
-    aprobadas = 0
+    try:
 
-    for caso, ruta, datos, esperado, detalle, jwt in casos:
+        id_inactiva, id_activa = preparar_comunidades(marca)
 
-        codigo, respuesta = solicitar(
-            "POST", ruta, datos, jwt
-        )
+        casos = [
+            (
+                "HTTP-012",
+                "/admin/afectaciones",
+                {
+                    "id_desastre": 3,
+                    "id_comunidad": 2147483647,
+                    "fecha_reporte": date.today().isoformat()
+                },
+                422,
+                "La comunidad indicada no existe.",
+                token
+            ),
+            (
+                "HTTP-006",
+                "/admin/comunidades",
+                {
+                    "id_municipio": 2147483647,
+                    "nombre": "LAB-HUM-003 Referencia invalida"
+                },
+                422,
+                "El municipio indicado no existe.",
+                token
+            ),
+            (
+                "HTTP-009",
+                "/admin/afectaciones",
+                {
+                    "id_desastre": 3,
+                    "id_comunidad": id_inactiva,
+                    "fecha_reporte": date.today().isoformat()
+                },
+                409,
+                "La comunidad se encuentra inactiva.",
+                token
+            ),
+            (
+                "HTTP-010",
+                "/admin/afectaciones",
+                {
+                    "id_desastre": 2,
+                    "id_comunidad": id_activa,
+                    "fecha_reporte": date.today().isoformat()
+                },
+                409,
+                "El desastre fue rechazado.",
+                token
+            ),
+            (
+                "HTTP-011A",
+                "/admin/comunidades",
+                {
+                    "id_municipio": 149,
+                    "nombre": "LAB-HUM-003 Sin autenticacion"
+                },
+                401,
+                "Credenciales invalidas o expiradas",
+                None
+            ),
+            (
+                "HTTP-011B",
+                "/admin/afectaciones",
+                {
+                    "id_desastre": 3,
+                    "id_comunidad": id_activa,
+                    "fecha_reporte": date.today().isoformat()
+                },
+                401,
+                "Credenciales invalidas o expiradas",
+                None
+            )
+        ]
 
-        print(f"\n{caso}")
-        print("HTTP:", codigo)
-        print("RESPUESTA:", respuesta)
+        aprobadas = 0
 
-        if codigo != esperado:
-            raise RuntimeError(
-                f"{caso}: codigo inesperado"
+        for caso, ruta, datos, esperado, detalle, jwt in casos:
+
+            codigo, respuesta = solicitar(
+                "POST", ruta, datos, jwt
             )
 
-        if respuesta.get("detail") != detalle:
-            raise RuntimeError(
-                f"{caso}: mensaje inesperado"
-            )
+            print(f"\n{caso}")
+            print("HTTP:", codigo)
+            print("RESPUESTA:", respuesta)
 
-        print("PASS")
-        aprobadas += 1
+            if codigo != esperado:
+                raise RuntimeError(
+                    f"{caso}: codigo inesperado"
+                )
 
-    print(f"\nRESULTADO: {aprobadas}/{len(casos)} PASS")
+            if respuesta.get("detail") != detalle:
+                raise RuntimeError(
+                    f"{caso}: mensaje inesperado"
+                )
+
+            print("PASS")
+            aprobadas += 1
+
+        print(f"\nRESULTADO: {aprobadas}/{len(casos)} PASS")
+
+    finally:
+        limpiar_comunidades(marca)
 
 
 if __name__ == "__main__":
